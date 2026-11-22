@@ -1,0 +1,2 @@
+
+Generative AI usage declaration
