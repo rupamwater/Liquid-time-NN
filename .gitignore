@@ -1,0 +1,9 @@
+# Images
+*.png
+*.jpg
+*.jpeg
+*.PNG
+*.JPG
+
+# Data folder
+data/
