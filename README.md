@@ -5,4 +5,6 @@ experiments in the paper using the model we have built.
 
 Our code
 
-The main code for our LTC model is in the project_code1.py file. This includes the implementation of our LTC neuron and its functionalities and the 4 different solvers we have used.
+The main code for our LTC model is in the project_code1.py file. This includes the implementation of our LTC neuron and its functionalities and the 4 different solvers we have used. This file also includes the implementation of the sequential networks for LTC, RNN, LSTM and GRU networks. The data loaders for training a networks and training loop for the network is also included in this file.
+
+
