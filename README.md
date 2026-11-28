@@ -5,6 +5,8 @@ experiments in the paper using the model we have built.
 
 Our code
 
-The main code for our LTC model is in the project_code1.py file. This includes the implementation of our LTC neuron and its functionalities and the 4 different solvers we have used. This file also includes the implementation of the sequential networks for LTC, RNN, LSTM and GRU networks. The data loaders for training a networks and training loop for the network is also included in this file.
+The main code for our LTC model is in the project_code1.py file. This includes the implementation of our LTC neuron and its functionalities and the 4 different solvers we have used. This file also includes the implementation of the sequential networks for LTC, RNN, LSTM and GRU networks. The data loaders for training a networks and training loop for the network is also included in this file. The results and plots from these experiments are in separate files.
 
+We ran 3 experiments to test properties of LTC networks. For the first experiment, we trained an LTC network on a signal of periods of lower frequencies followed by bursts of high frequencies and we recorded the average value of tau and tau_effective for each neuron during calm and bursty periods. We found that there is almost linear correlation between the value of tau and tau_effective between calm and bursty periods and these values barely vary between calm and highly volatile periods. So the highly reactive neurons(with lower tau and tau_effective) stay highly reactive in both calm and bursty phases of the signal and the less reactive neurons stay less reactive.
 
+We also ran an experiement to test the resistance to noise for the different sequential networks
