@@ -16,6 +16,17 @@ and is integrated with the fused (semi-implicit Euler) solver of Eq. 3 / Algorit
 
 unfolded L = 6 times per input sample and trained with BPTT.
 
+Stability. f = sigmoid(...) lies in (0, 1) and tau > 0, which are the assumptions
+behind the paper's guarantees:
+  * Theorem 1: the system time constant tau / (1 + tau * f) lies in [tau / (1 + tau), tau].
+  * Theorem 2: started from x = 0, every neuron stays in [min(0, A), max(0, A)].
+The fused and exponential-Euler solvers keep the Theorem 2 bounds for any dt and tau,
+because each step is a convex combination of x, A and 0. Explicit solvers keep them
+only while dt * (1/tau + f) <= 1, so the Heun and RK4 cells bound tau below by
+dt / (1 - dt) (0.2 for 6 unfolds). Heun is then bound-preserving outright (it is a
+strong-stability-preserving method); classical RK4 is not SSP and is additionally
+projected back onto the bounds after each step.
+
 Experimental protocol (Section 6 of the paper): every model has 32 hidden units,
 is trained with Adam, the test score is taken at the epoch with the best
 validation score, and results are reported as mean +/- std over 5 seeds.
@@ -55,6 +66,7 @@ Usage
 
 import argparse
 import io
+import math
 import time
 import urllib.request
 import zipfile
@@ -85,11 +97,14 @@ MODELS = ["LTC", "RNN", "LSTM"]
 SOLVER_MODELS = ["LTC-Heun", "LTC-RK4", "LTC-Exp"]
 # Further baselines, not in the paper's comparison; run them with --models.
 EXTRA_MODELS = ["GRU"]
+# LTC architecture variants (fused solver); run them with --models.
+VARIANT_MODELS = ["LTC-LN"]
 COLORS = {"LTC": "#2a78d6", "RNN": "#eb6834", "LSTM": "#1baf7a", "GRU": "#7f8c8d",
-          "LTC-Heun": "#9b59b6", "LTC-RK4": "#d4a017", "LTC-Exp": "#c0392b"}
+          "LTC-Heun": "#9b59b6", "LTC-RK4": "#d4a017", "LTC-Exp": "#c0392b",
+          "LTC-LN": "#16a085"}
 # Learning rates used in the paper's time-series experiments (the paper's LTC rate for all solvers).
 LEARNING_RATES = {"LTC": 0.01, "RNN": 0.001, "LSTM": 0.001,
-                  "LTC-Heun": 0.01, "LTC-RK4": 0.01, "LTC-Exp": 0.01,
+                  "LTC-Heun": 0.01, "LTC-RK4": 0.01, "LTC-Exp": 0.01, "LTC-LN": 0.01,
                   "GRU": 0.001}  # same rate as the paper's other gated baseline (LSTM)
 
 
@@ -115,8 +130,12 @@ class LTCCell(nn.Module):
         return nn.functional.softplus(self.tau_raw) + 1e-3
 
     def gate(self, x, drive):
-        """f(x, I) of Eq. 1."""
-        return torch.tanh(self.w_rec(x) + drive)
+        """f(x, I) of Eq. 1. A sigmoid, so 0 < f < 1 and the decay rate 1/tau + f > 0."""
+        return torch.sigmoid(self.w_rec(x) + drive)
+
+    def bounds(self):
+        """The Theorem 2 interval [min(0, A), max(0, A)] that every neuron stays in."""
+        return torch.clamp(self.A, max=0.0), torch.clamp(self.A, min=0.0)
 
     def rhs(self, x, drive, tau):
         """dx/dt of Eq. 1."""
@@ -136,8 +155,32 @@ class LTCCell(nn.Module):
         return x
 
 
-class LTCCellHeun(LTCCell):
-    """LTC advanced by Heun's method (explicit trapezoidal rule, 2nd order, 2 f-evaluations)."""
+class ExplicitLTCCell(LTCCell):
+    """Base for explicit solvers: tau >= dt / (1 - dt), so that dt * (1/tau + f) < 1.
+
+    An explicit Euler step is x + dt * rhs = (1 - dt*(1/tau + f)) * x + dt*f * A + dt/tau * 0,
+    a convex combination of x, A and 0 exactly when dt * (1/tau + f) <= 1. Since f < 1,
+    that holds for every state once 1/tau <= 1/dt - 1.
+    """
+
+    def __init__(self, input_size, hidden_size, unfolds=6, elapsed=1.0):
+        super().__init__(input_size, hidden_size, unfolds, elapsed)
+        if self.dt >= 1.0:
+            raise ValueError("explicit LTC solvers need dt < 1 (more than one unfold per unit time)")
+        self.tau_min = self.dt / (1.0 - self.dt)
+        with torch.no_grad():  # start at tau = 1 like the other cells (or at the floor if that is higher)
+            self.tau_raw.fill_(math.log(math.expm1(max(1.0 - self.tau_min, 1e-3))))
+
+    def tau(self):
+        return nn.functional.softplus(self.tau_raw) + self.tau_min
+
+
+class LTCCellHeun(ExplicitLTCCell):
+    """LTC advanced by Heun's method (explicit trapezoidal rule, 2nd order, 2 f-evaluations).
+
+    Heun = average of x and two chained explicit Euler steps, so with the tau floor it keeps
+    the Theorem 2 bounds (it is strong-stability-preserving with coefficient 1).
+    """
 
     def step(self, x, drive, tau):
         k1 = self.rhs(x, drive, tau)
@@ -145,8 +188,13 @@ class LTCCellHeun(LTCCell):
         return x + 0.5 * self.dt * (k1 + k2)
 
 
-class LTCCellRK4(LTCCell):
-    """LTC advanced by the classical 4th-order Runge-Kutta method (4 f-evaluations)."""
+class LTCCellRK4(ExplicitLTCCell):
+    """LTC advanced by the classical 4th-order Runge-Kutta method (4 f-evaluations).
+
+    With the tau floor, dt * rate <= 1 lies well inside RK4's stability region, but classical
+    RK4 is not strong-stability-preserving: because f changes between stages it can still
+    overshoot slightly. The result is therefore projected onto the Theorem 2 bounds.
+    """
 
     def step(self, x, drive, tau):
         dt = self.dt
@@ -154,7 +202,8 @@ class LTCCellRK4(LTCCell):
         k2 = self.rhs(x + 0.5 * dt * k1, drive, tau)
         k3 = self.rhs(x + 0.5 * dt * k2, drive, tau)
         k4 = self.rhs(x + dt * k3, drive, tau)
-        return x + dt / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
+        lo, hi = self.bounds()
+        return torch.clamp(x + dt / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4), lo, hi)
 
 
 class LTCCellExp(LTCCell):
@@ -165,20 +214,38 @@ class LTCCellExp(LTCCell):
         x_inf     = f * A / (1/tau + f).
     Like the fused solver it never overshoots x_inf, so it stays stable for small tau,
     but it decays at the exact exponential rate instead of the rate 1/(1 + dt * rate).
+    Since f > 0, rate > 1/tau > 0 and x_inf = A * f / (f + 1/tau) lies between 0 and A,
+    so the Theorem 2 bounds hold for any dt and tau.
     """
 
     def step(self, x, drive, tau):
         f = self.gate(x, drive)
-        rate = 1.0 / tau + f  # > 0 whenever tau < 1, since f >= -1
-        # keep the rate away from zero so x_inf stays finite (rate can reach 0 when tau >= 1, f -> -1)
-        rate = torch.where(rate.abs() < 1e-4, torch.full_like(rate, 1e-4), rate)
+        rate = 1.0 / tau + f  # > 1/tau > 0 because f > 0
         x_inf = f * self.A / rate
         return x_inf + (x - x_inf) * torch.exp(-self.dt * rate)
 
 
-# Name of each LTC variant -> the class that implements its ODE solver.
+class LTCCellLN(LTCCell):
+    """Fused-solver LTC with LayerNorm on the gate's pre-activation:
+
+        f = sigmoid(LayerNorm(W_rec x + W_in I + b)).
+
+    LayerNorm normalises over the hidden units of each sequence separately, so it does not
+    depend on the batch and acts the same in training and evaluation. f stays in (0, 1),
+    so every stability guarantee of the plain cell still holds.
+    """
+
+    def __init__(self, input_size, hidden_size, unfolds=6, elapsed=1.0):
+        super().__init__(input_size, hidden_size, unfolds, elapsed)
+        self.norm = nn.LayerNorm(hidden_size)
+
+    def gate(self, x, drive):
+        return torch.sigmoid(self.norm(self.w_rec(x) + drive))
+
+
+# Name of each LTC variant -> the class that implements it.
 LTC_SOLVERS = {"LTC": LTCCell, "LTC-Heun": LTCCellHeun, "LTC-RK4": LTCCellRK4,
-               "LTC-Exp": LTCCellExp}
+               "LTC-Exp": LTCCellExp, "LTC-LN": LTCCellLN}
 
 
 class SequenceModel(nn.Module):
@@ -399,7 +466,13 @@ def evaluate(model, x, y, classification, metric="accuracy"):
         return nn.functional.mse_loss(out, y).item()
 
 
-def train_one(kind, data, seed, epochs, batch_size, hidden_size, unfolds=6):
+def train_one(kind, data, seed, epochs, batch_size, hidden_size, unfolds=6, clip=None,
+              grad_norms=None):
+    """Train one model and return (test score at best validation epoch, validation curve, #params).
+
+    clip       : if set, rescale the gradient so its global L2 norm is at most `clip`.
+    grad_norms : optional list; the pre-clipping gradient norm of every step is appended to it.
+    """
     torch.manual_seed(seed)
     classification = data["classification"]
     metric = metric_of(data)
@@ -430,6 +503,12 @@ def train_one(kind, data, seed, epochs, batch_size, hidden_size, unfolds=6):
             optimizer.zero_grad()
             loss = loss_fn(model(train_x[idx]), train_y[idx])
             loss.backward()
+            if clip is not None or grad_norms is not None:
+                # returns the norm before clipping; max_norm=inf only measures it
+                norm = nn.utils.clip_grad_norm_(model.parameters(),
+                                                clip if clip is not None else float("inf"))
+                if grad_norms is not None:
+                    grad_norms.append(norm.item())
             optimizer.step()
 
         valid_metric = evaluate(model, valid_x, valid_y, classification, metric)
@@ -494,8 +573,11 @@ def main():
     parser.add_argument("--hidden-size", type=int, default=32)
     parser.add_argument("--unfolds", type=int, default=6,
                         help="ODE solver steps per input sample (LTC models only)")
-    parser.add_argument("--models", nargs="+", choices=MODELS + EXTRA_MODELS + SOLVER_MODELS, default=MODELS,
+    parser.add_argument("--models", nargs="+", choices=MODELS + EXTRA_MODELS + SOLVER_MODELS + VARIANT_MODELS,
+                        default=MODELS,
                         help="e.g. --models LTC LTC-Heun LTC-RK4 LTC-Exp to compare ODE solvers")
+    parser.add_argument("--clip", type=float, default=None,
+                        help="clip the global gradient norm to this value (default: no clipping)")
     args = parser.parse_args()
 
     data = TASKS[args.task]()
@@ -510,7 +592,8 @@ def main():
         for seed in range(args.seeds):
             start = time.time()
             test_metric, curve, n_params = train_one(
-                kind, data, seed, args.epochs, args.batch_size, args.hidden_size, args.unfolds)
+                kind, data, seed, args.epochs, args.batch_size, args.hidden_size, args.unfolds,
+                clip=args.clip)
             results[kind]["test"].append(test_metric)
             results[kind]["curves"].append(curve)
             results[kind]["params"] = n_params
@@ -537,6 +620,10 @@ def main():
         suffix += "_solvers"
     if any(m in EXTRA_MODELS for m in args.models):
         suffix += "_gru"
+    if "LTC-LN" in args.models:
+        suffix += "_ln"
+    if args.clip is not None:
+        suffix += f"_clip{args.clip:g}"
     out_path = HERE / f"results_{args.task}{suffix}.png"
     plot_results(results, args.task, metric_name, out_path)
     print(f"\nFigure saved to {out_path}")

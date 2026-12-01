@@ -36,8 +36,8 @@ import torch
 import torch.nn as nn
 from scipy import stats
 
-from project_code1 import COLORS, HERE, LEARNING_RATES, SequenceModel
-from tau_frequency import SigmoidLTCCell, learned_tau
+from project_code1 import COLORS, HERE, LEARNING_RATES, LTCCell, SequenceModel
+from tau_frequency import learned_tau
 
 SEG_MIN, SEG_MAX = 100, 200
 TAU_COLORS = [COLORS["LTC"], COLORS["RNN"], COLORS["LSTM"]]
@@ -85,7 +85,7 @@ def tau_eff_trace(cell, seq):
 
 def build(tau_init, args):
     model = SequenceModel("LTC", 1, args.hidden_size, 1, args.unfolds)
-    model.rnn = SigmoidLTCCell(1, args.hidden_size, args.unfolds)
+    model.rnn = LTCCell(1, args.hidden_size, args.unfolds)
     with torch.no_grad():
         model.rnn.tau_raw.fill_(math.log(math.expm1(tau_init - 1e-3)))
     return model

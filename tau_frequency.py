@@ -11,10 +11,9 @@ Every period is trained from more than one initial tau: a dependence on the peri
 that survives across initial values is due to the frequency, while one that does
 not is left over from the initialisation.
 
-The cell uses f = sigmoid(...) instead of the tanh in project_code1.py. The ODE decays
-at rate 1/tau + f, and with a tanh f > -1 that rate is negative as soon as tau > 1
-and f < -1/tau, so x grows exponentially and the training reaches inf within one
-step when tau starts at 10. With f > 0 the rate always exceeds 1/tau.
+The cell is the fused-solver LTCCell of project_code1.py, whose gate f = sigmoid(...) > 0
+keeps the ODE decay rate 1/tau + f above 1/tau, so training is stable even when tau
+starts at 10.
 
 Two time constants are reported, as the median over neurons:
     learned tau   : tau = softplus(tau_raw) + 1e-3, the trained parameter
@@ -39,18 +38,6 @@ import torch.nn as nn
 from project_code1 import COLORS, HERE, LEARNING_RATES, LTCCell, SequenceModel
 
 TAU_COLORS = [COLORS["LTC"], COLORS["RNN"], COLORS["LSTM"]]
-
-
-class SigmoidLTCCell(LTCCell):
-    """LTCCell with f > 0, so that the ODE decay rate 1/tau + f is always positive."""
-
-    def forward(self, inp, x):
-        tau = learned_tau(self)
-        drive = self.w_in(inp)  # the input is held constant during the unfolding
-        for _ in range(self.unfolds):
-            f = torch.sigmoid(self.w_rec(x) + drive)
-            x = (x + self.dt * f * self.A) / (1.0 + self.dt * (1.0 / tau + f))
-        return x
 
 
 def make_batch(period, n_seq, seq_len, rng):
@@ -84,7 +71,7 @@ def train_one(period, tau_init, seed, args):
     rng = np.random.default_rng(seed)
 
     model = SequenceModel("LTC", 1, args.hidden_size, 1, args.unfolds)
-    cell = model.rnn = SigmoidLTCCell(1, args.hidden_size, args.unfolds)
+    cell = model.rnn = LTCCell(1, args.hidden_size, args.unfolds)
     with torch.no_grad():
         cell.tau_raw.fill_(math.log(math.expm1(tau_init - 1e-3)))  # inverse softplus
     optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATES["LTC"])
