@@ -13,4 +13,7 @@ We also added some noise to the Lorenz oscillator dataset and trained on this no
 
 We also used layer normalization in our architecture training for the training of the LTC network on the ozone, power occupancy and traffic datasets. The results are in the *_ln.png file.
 
+We compared 4 different solvers (Runge Kutta 4, Heun, Exponential and LTC-fused) for each neuron for occupancy, ozone, power and traffic datasets to model the hidden state and compared the accuracy of the predictions for these solvers. The results of the different solvers for each dataset are in the file with suffix *_solvers.png
+
+
 We also ran an experiement to test the resistance to noise for the different sequential networks
