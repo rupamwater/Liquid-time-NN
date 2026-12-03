@@ -467,11 +467,13 @@ def evaluate(model, x, y, classification, metric="accuracy"):
 
 
 def train_one(kind, data, seed, epochs, batch_size, hidden_size, unfolds=6, clip=None,
-              grad_norms=None):
+              grad_norms=None, epoch_times=None):
     """Train one model and return (test score at best validation epoch, validation curve, #params).
 
-    clip       : if set, rescale the gradient so its global L2 norm is at most `clip`.
-    grad_norms : optional list; the pre-clipping gradient norm of every step is appended to it.
+    clip        : if set, rescale the gradient so its global L2 norm is at most `clip`.
+    grad_norms  : optional list; the pre-clipping gradient norm of every step is appended to it.
+    epoch_times : optional list; the wall-clock seconds of each epoch's training pass
+                  (excluding validation/test evaluation) are appended to it.
     """
     torch.manual_seed(seed)
     classification = data["classification"]
@@ -497,7 +499,8 @@ def train_one(kind, data, seed, epochs, batch_size, hidden_size, unfolds=6, clip
     best_valid, test_at_best, valid_curve = None, None, []
     for _ in range(epochs):
         model.train()
-        perm = torch.randperm(train_x.shape[0]) 
+        epoch_start = time.perf_counter()
+        perm = torch.randperm(train_x.shape[0])
         for i in range(0, len(perm), batch_size):
             idx = perm[i:i + batch_size]
             optimizer.zero_grad()
@@ -510,6 +513,8 @@ def train_one(kind, data, seed, epochs, batch_size, hidden_size, unfolds=6, clip
                 if grad_norms is not None:
                     grad_norms.append(norm.item())
             optimizer.step()
+        if epoch_times is not None:
+            epoch_times.append(time.perf_counter() - epoch_start)
 
         valid_metric = evaluate(model, valid_x, valid_y, classification, metric)
         valid_curve.append(valid_metric)

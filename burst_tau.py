@@ -2,8 +2,9 @@
 AMATH 649 project: how the LTC effective time constant follows calm vs. bursty input.
 
 The input alternates between segments of random length (SEG_MIN..SEG_MAX samples):
-    calm   : 0.3 * sin(2 pi t / 80 + phase)  + small noise   (slow, low amplitude)
-    bursty : 1.0 * sin(2 pi t / P + phase),  P ~ U(4, 8)     (fast, high amplitude)
+    calm   : A * sin(2 pi t / 80 + phase)  + small noise   (slow; A = --calm-amp, default 0.3)
+    bursty : 1.0 * sin(2 pi t / P + phase),  P ~ U(4, 8)   (fast, amplitude 1)
+With --calm-amp 1 both segment types have the same amplitude and differ only in frequency.
 An LTC network (the sigmoid cell of tau_frequency.py) is trained to predict the next
 sample. Afterwards the instantaneous effective time constant of every neuron,
 
@@ -18,6 +19,7 @@ Usage
     python burst_tau.py
     python burst_tau.py --steps 500 --tau-inits 1 10
     python burst_tau.py --plot-only        # redraw from burst_tau.pkl
+    python burst_tau.py --calm-amp 1       # equal amplitudes -> burst_tau_amp1.pkl / results_burst_tau_amp1.png
 """
 
 import argparse
@@ -45,7 +47,7 @@ BURST_SHADE = "#f3e3d6"
 INK, MUTED = "#222222", "#6b6b6b"
 
 
-def make_signal(n_seq, seq_len, rng, start_bursty=None):
+def make_signal(n_seq, seq_len, rng, start_bursty=None, calm_amp=0.3):
     """Return input (n, T, 1), next-sample target (n, T, 1) and burst mask (n, T)."""
     total = seq_len + 1
     sig = np.empty((n_seq, total))
@@ -62,7 +64,7 @@ def make_signal(n_seq, seq_len, rng, start_bursty=None):
                 seg = np.sin(2 * np.pi * t / period + phase) + 0.05 * rng.standard_normal(n)
                 mask[i, t0:t0 + n] = True
             else:
-                seg = 0.3 * np.sin(2 * np.pi * t / 80 + phase) + 0.02 * rng.standard_normal(n)
+                seg = calm_amp * np.sin(2 * np.pi * t / 80 + phase) + 0.02 * rng.standard_normal(n)
             sig[i, t0:t0 + n] = seg
             t0 += n
             bursty = not bursty
@@ -111,13 +113,14 @@ def train_one(tau_init, args):
     model = build(tau_init, args)
 
     test_rng = np.random.default_rng(1234)  # same test data for every run
-    x_test, y_test, m_test = make_signal(args.test_seqs, args.test_len, test_rng)
+    x_test, y_test, m_test = make_signal(args.test_seqs, args.test_len, test_rng,
+                                         calm_amp=args.calm_amp)
     untrained = analyse(model, x_test, y_test, m_test, args.washout)
 
     optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATES["LTC"])
     start = time.time()
     for step in range(args.steps):
-        x, y, _ = make_signal(args.batch_size, args.seq_len, rng)
+        x, y, _ = make_signal(args.batch_size, args.seq_len, rng, calm_amp=args.calm_amp)
         optimizer.zero_grad()
         loss = nn.functional.mse_loss(model(x)[:, args.washout:], y[:, args.washout:])
         loss.backward()
@@ -214,7 +217,8 @@ def plot(results, args, out_path):
         ax.set_title("Per neuron (below line = faster in bursts)", loc="left", fontsize=9)
         ax.legend(frameon=False, fontsize=8)
 
-    fig.suptitle("LTC effective time constant on calm vs. bursty input", x=0.01, ha="left",
+    fig.suptitle(f"LTC effective time constant on calm vs. bursty input "
+                 f"(calm amplitude {args.calm_amp:g}, bursty amplitude 1)", x=0.01, ha="left",
                  fontweight="bold")
     fig.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
@@ -232,10 +236,13 @@ def main():
     parser.add_argument("--hidden-size", type=int, default=32)
     parser.add_argument("--unfolds", type=int, default=6)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--calm-amp", type=float, default=0.3,
+                        help="amplitude of the calm (slow) wave; the bursty wave has amplitude 1")
     parser.add_argument("--plot-only", action="store_true",
                         help="redraw the figure from burst_tau.pkl without training")
     args = parser.parse_args()
-    store = HERE / "burst_tau.pkl"
+    suffix = "" if args.calm_amp == 0.3 else f"_amp{args.calm_amp:g}"
+    store = HERE / f"burst_tau{suffix}.pkl"
 
     if args.plot_only:
         with open(store, "rb") as fh:
@@ -266,9 +273,9 @@ def main():
     print("calm/bursty = median over neurons of the mean tau_eff in that kind of segment;\n"
           "ratio = median over neurons of bursty/calm; faster = share of neurons whose\n"
           "tau_eff is shorter in bursts; Wilcoxon = paired test over neurons. "
-          f"Input variance: calm 0.045, bursty ~0.5.")
+          f"Input variance: calm {args.calm_amp ** 2 / 2 + 0.02 ** 2:.3g}, bursty ~0.5.")
 
-    out = HERE / "results_burst_tau.png"
+    out = HERE / f"results_burst_tau{suffix}.png"
     plot(results, args, out)
     print(f"\nFigure saved to {out}")
 
