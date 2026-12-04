@@ -29,32 +29,6 @@ All of these are learned. The gate `f` (between 0 and 1) sets how fast a neuron 
 
 Each input sample is one unit of time, which the cell solves in 6 steps ("unfolds"). `w_in(I)` is computed once per sample, and `w_rec(x)` on every step.
 
-### Datasets used
-
-We used 4 of the 6 datasets that the original paper uses, namely the power, ozone, occupancy and traffic datasets. In addition, we generated a dataset for the Lorenz oscillator. The descriptions of the datasets and prediction tasks are as follows:
-
-- **Power:** We predict the total real power consumption at each instant based on other parameters like reactive power, voltage, current intensity, and three sub-meters (kitchen, laundry room, water heater/AC).
-- **Ozone:** We predict whether a day will be a ozone day based on parameters such as weather measurements such as temperature and wind speed at different hours and altitudes, humidity, and solar radiation.
-- **Occupancy:** We predict whether a room is occupied at each instant of time based on various measurements taken in a room such as temperature, humidity, light, CO₂, and humidity ratio.
-- **Traffic:** We predict the traffic volume per day based on parameters such as holiday flag, temperature, rain, snow, cloud cover, day of the week, and the hour of day.
-- **Lorenz oscillator system:** The Lorenz‑63 system is a simple model of atmospheric convection. It has three variables (x, y, z) that evolve according to
-
-  ```
-  dx/dt = σ(y − x)
-  dy/dt = x(ρ − z) − y
-  dz/dt = xy − βz
-  ```
-
-  With the classic parameters σ = 10, ρ = 28 and β = 8/3, the system is chaotic. Its trajectory never repeats and loops around two lobes (the "butterfly" attractor), switching between them irregularly, and two nearby starting points quickly drift apart. This makes it a standard test for models of continuous-time dynamics, which is what LTC neurons are designed to capture. It is not one of the paper's benchmarks; we added it for that reason.
-
-  - **Generation:** Starting from (1, 1, 1), we integrate the equations for 12,000 steps of dt = 0.01 with 4th-order Runge–Kutta (`load_lorenz` in `project_code1.py`). The first 1,000 steps are discarded so that the trajectory has settled onto the attractor, leaving 11,000 samples (110 time units).
-  - **Task:** One-step-ahead prediction. Given the state (x, y, z) at time t, the model predicts the state at t + dt (3 inputs, 3 outputs, regression), at every step of the sequence.
-  - **Preprocessing:** Each variable is standardised using the mean and standard deviation of the training portion only, and the series is cut into windows of 32 steps that overlap by half (stride 16).
-  - **Split:** Chronological 70/10/20 train/validation/test split, so the model is tested on a later stretch of the trajectory that it has never seen, rather than on windows mixed in from the training period.
-  - **Metric:** Mean squared error on the standardised values.
-
-> **Note:** For the occupancy, traffic and ozone tasks, we trained on the whole dataset. The power dataset was too large so we only trained on 14 percent of it.
-
 ### ODE solvers
 
 The cell can be advanced with four solvers, selected with `--models`:
@@ -82,6 +56,32 @@ python project_code1.py --task traffic --batch-size 64 --epochs 30
 ```
 
 and is saved as `results_<dataset>.png`.
+
+## Datasets Used
+
+We used 4 of the 6 datasets that the original paper uses, namely the power, ozone, occupancy and traffic datasets. In addition, we generated a dataset for the Lorenz oscillator. The descriptions of the datasets and prediction tasks are as follows:
+
+- **Power:** We predict the total real power consumption at each instant based on other parameters like reactive power, voltage, current intensity, and three sub-meters (kitchen, laundry room, water heater/AC).
+- **Ozone:** We predict whether a day will be a ozone day based on parameters such as weather measurements such as temperature and wind speed at different hours and altitudes, humidity, and solar radiation.
+- **Occupancy:** We predict whether a room is occupied at each instant of time based on various measurements taken in a room such as temperature, humidity, light, CO₂, and humidity ratio.
+- **Traffic:** We predict the traffic volume per day based on parameters such as holiday flag, temperature, rain, snow, cloud cover, day of the week, and the hour of day.
+- **Lorenz oscillator system:** The Lorenz‑63 system is a simple model of atmospheric convection. It has three variables (x, y, z) that evolve according to
+
+  ```
+  dx/dt = σ(y − x)
+  dy/dt = x(ρ − z) − y
+  dz/dt = xy − βz
+  ```
+
+  With the classic parameters σ = 10, ρ = 28 and β = 8/3, the system is chaotic. Its trajectory never repeats and loops around two lobes (the "butterfly" attractor), switching between them irregularly, and two nearby starting points quickly drift apart. This makes it a standard test for models of continuous-time dynamics, which is what LTC neurons are designed to capture. It is not one of the paper's benchmarks; we added it for that reason.
+
+  - **Generation:** Starting from (1, 1, 1), we integrate the equations for 12,000 steps of dt = 0.01 with 4th-order Runge–Kutta (`load_lorenz` in `project_code1.py`). The first 1,000 steps are discarded so that the trajectory has settled onto the attractor, leaving 11,000 samples (110 time units).
+  - **Task:** One-step-ahead prediction. Given the state (x, y, z) at time t, the model predicts the state at t + dt (3 inputs, 3 outputs, regression), at every step of the sequence.
+  - **Preprocessing:** Each variable is standardised using the mean and standard deviation of the training portion only, and the series is cut into windows of 32 steps that overlap by half (stride 16).
+  - **Split:** Chronological 70/10/20 train/validation/test split, so the model is tested on a later stretch of the trajectory that it has never seen, rather than on windows mixed in from the training period.
+  - **Metric:** Mean squared error on the standardised values.
+
+> **Note:** For the occupancy, traffic and ozone tasks, we trained on the whole dataset. The power dataset was too large so we only trained on 14 percent of it.
 
 ## Experiments
 
