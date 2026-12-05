@@ -4,7 +4,7 @@ A PyTorch reimplementation of the LTC network from Hasani et al., *Liquid Time-c
 
 ## Generative AI Usage Declaration
 
-We used generative AI tools such as Claude Code between September and December 2026 to build a modified LTC model that could replicate the results from the paper. Our code is a modified version of the original code, and we used Claude for suggestions on the modifications. We also used Claude Code to design the 3 additional solvers for the LTC neurons and to run a comparison of the solvers on the data. We also used Claude to understand aspects of the paper and to replicate other experiments of our own with the model we built, such as the gradient clipping, noise robustness and layer normalization experiments. We have reviewed all output from generative AI critically and take responsibility for the results of our code and presentation. Our usage of Generative AI aligns with the course GenAI policy.
+We used generative AI tools such as Claude Code between September and December 2026 to build a modified LTC model that could replicate the results from the paper. Our code is a modified version of the original code, and we used Claude for suggestions on the modifications. We also used Claude Code to design the 3 additional solvers for the LTC neurons and to run a comparison of the solvers on the data. We also used Claude to understand aspects of the paper and to replicate other experiments of our own with the model we built, such as the gradient clipping, noise robustness and layer normalization experiments. We have reviewed all output from generative AI critically and take responsibility for the results of our code and presentation. 
 
 ## Code Structure
 
