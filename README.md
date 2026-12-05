@@ -1,4 +1,4 @@
-# Liquid Time-Constant (LTC) Networks: AMATH 649 Project
+# Liquid Time-Constant (LTC) Networks: AMATH 649 Project by Rupam Ghosh and Erik Cederfjord
 
 A PyTorch reimplementation of the LTC network from Hasani et al., *Liquid Time-constant Networks* (AAAI 2021), compared with RNN and LSTM networks on the paper's time-series benchmarks, plus further experiments on the LTC's properties.
 
